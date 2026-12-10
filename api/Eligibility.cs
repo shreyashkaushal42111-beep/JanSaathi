@@ -28,6 +28,7 @@ public static class Eligibility {
             if (!string.Equals(actual.Trim(), required.Trim(), StringComparison.OrdinalIgnoreCase)) return null;
             reasons.Add($"Your {label} matches {required}.");
         }
+        if (reasons.Count == 0) reasons.Add("No additional age or income restriction is configured in this guide.");
         return reasons.ToArray();
     }
 }

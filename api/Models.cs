@@ -63,14 +63,23 @@ public class Grievance {
     public string Status { get; set; } = "Open";
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
 }
+public class SavedScheme {
+    public int CitizenId { get; set; }
+    public int SchemeId { get; set; }
+    public DateTime SavedUtc { get; set; } = DateTime.UtcNow;
+}
 public record Complaint([Required, MaxLength(150)] string Subject, [Required, MaxLength(2000)] string Details);
 public record StatusChange([Required, RegularExpression("^(Open|In review|Resolved)$")] string Status);
 public class AppDb(DbContextOptions<AppDb> options) : DbContext(options) {
     public DbSet<Citizen> Citizens => Set<Citizen>();
     public DbSet<Scheme> Schemes => Set<Scheme>();
     public DbSet<Grievance> Grievances => Set<Grievance>();
+    public DbSet<SavedScheme> SavedSchemes => Set<SavedScheme>();
     protected override void OnModelCreating(ModelBuilder model) {
         model.Entity<Citizen>().HasIndex(x => x.Email).IsUnique();
         model.Entity<Grievance>().HasOne<Citizen>().WithMany().HasForeignKey(x => x.CitizenId);
+        model.Entity<SavedScheme>().HasKey(x => new { x.CitizenId, x.SchemeId });
+        model.Entity<SavedScheme>().HasOne<Citizen>().WithMany().HasForeignKey(x => x.CitizenId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<SavedScheme>().HasOne<Scheme>().WithMany().HasForeignKey(x => x.SchemeId).OnDelete(DeleteBehavior.Cascade);
     }
 }

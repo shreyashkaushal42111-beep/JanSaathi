@@ -70,6 +70,24 @@ public class CitizenController(AppDb db) : ControllerBase {
     [HttpGet("grievances")]
     public async Task<IActionResult> Grievances() => Ok(await db.Grievances.Where(x => x.CitizenId == UserId)
         .OrderByDescending(x => x.Id).ToListAsync());
+    [HttpGet("saved-schemes")]
+    public async Task<IActionResult> SavedSchemes() => Ok(await db.SavedSchemes.AsNoTracking()
+        .Where(x => x.CitizenId == UserId).OrderByDescending(x => x.SavedUtc)
+        .Join(db.Schemes, saved => saved.SchemeId, scheme => scheme.Id, (_, scheme) => scheme).ToListAsync());
+    [HttpPost("saved-schemes/{schemeId:int}")]
+    public async Task<IActionResult> SaveScheme(int schemeId) {
+        if (!await db.Schemes.AnyAsync(x => x.Id == schemeId)) return NotFound();
+        if (!await db.SavedSchemes.AnyAsync(x => x.CitizenId == UserId && x.SchemeId == schemeId)) {
+            db.SavedSchemes.Add(new SavedScheme { CitizenId = UserId, SchemeId = schemeId });
+            await db.SaveChangesAsync();
+        }
+        return NoContent();
+    }
+    [HttpDelete("saved-schemes/{schemeId:int}")]
+    public async Task<IActionResult> UnsaveScheme(int schemeId) {
+        await db.SavedSchemes.Where(x => x.CitizenId == UserId && x.SchemeId == schemeId).ExecuteDeleteAsync();
+        return NoContent();
+    }
     [HttpPost("grievances")]
     public async Task<IActionResult> FileComplaint(Complaint input) {
         var item = new Grievance { CitizenId = UserId, Subject = input.Subject.Trim(), Details = input.Details.Trim() };

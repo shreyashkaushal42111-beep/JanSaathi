@@ -19,8 +19,9 @@ Open [JanSaathi](http://localhost:8080), [Swagger](http://localhost:8080/swagger
 If port 8080 is in use, set `APP_PORT=18080` in `.env` and use port 18080 in the browser.
 
 1. Browse scheme summaries without an account. Open an official source and application portal for current instructions.
-2. Register to save applicant details and see possible profile matches. Matching screens the profile conditions recorded in the catalogue; confirm any additional conditions with the department.
-3. Send a JanSaathi support request and track its status. Requests are handled by the app administrator; they are not submitted to a government grievance portal.
+2. Register to save applicant details, see possible profile matches, and build a saved-scheme shortlist.
+3. Use the citizen dashboard to review possible matches, saved schemes, and support-request counts. Support requests have a reference number and status timeline.
+4. For a complaint to a government department, use the official [Uttar Pradesh Jansunwai portal](https://jansunwai.up.nic.in/?language=en_US) to register and track it.
 
 ## Official catalogue sources
 

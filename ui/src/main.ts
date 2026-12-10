@@ -15,7 +15,7 @@ interface Scheme {
   documents: string; nextSteps: string; sourceUrl:string; applyUrl:string; lastVerifiedUtc:string; isSample:boolean;
 }
 interface Match { scheme: Scheme; reasons: string[] }
-interface Complaint { id: number; subject: string; details: string; status: string }
+interface Complaint { id: number; subject: string; details: string; status: string; createdUtc:string }
 interface Session { token: string; isAdmin: boolean }
 const emptyProfile = ():Profile => ({age:null,income:null,category:'',occupation:'',district:'',isUpResident:false,isFemale:false,
   isWidowed:false,childrenCount:0,educationLevel:0,hasOtherGovtPension:false,hasOtherLoanSubsidy:false});
@@ -27,16 +27,21 @@ const emptyScheme = (): Scheme => ({id:0,name:'',description:'',department:'',se
 @Component({selector:'jan-app',standalone:true,imports:[FormsModule],templateUrl:'./app.html'})
 class App implements OnInit {
   session: Session|null = null;
-  register = false; email = ''; password = ''; page = 'Profile'; message = ''; busy = false;
+  register = false; email = ''; password = ''; page = 'Home'; message = ''; busy = false;
   profile: Profile = emptyProfile();
   matches: Match[] = []; schemes: Scheme[] = []; complaints: Complaint[] = [];
-  search = ''; district = ''; publicSearch = ''; subject = ''; details = ''; scheme = emptyScheme(); editing = false;
+  savedSchemes:Scheme[]=[]; search = ''; district = ''; publicSearch = ''; selectedSector='All'; subject = ''; details = ''; scheme = emptyScheme(); editing = false;
   readonly fields = ['category','occupation','district'] as const;
   readonly statuses = ['Open','In review','Resolved'];
   get publicSchemes() {
     const q = this.publicSearch.trim().toLocaleLowerCase();
-    return this.schemes.filter(s => !q || `${s.name} ${s.description} ${s.department} ${s.sector} ${s.eligibility}`.toLocaleLowerCase().includes(q));
+    return this.schemes.filter(s => (this.selectedSector==='All' || s.sector===this.selectedSector) &&
+      (!q || `${s.name} ${s.description} ${s.department} ${s.sector} ${s.eligibility}`.toLocaleLowerCase().includes(q)));
   }
+  get sectors() { return [...new Set(this.schemes.map(x=>x.sector))].sort(); }
+  get savedIds() { return new Set(this.savedSchemes.map(x=>x.id)); }
+  get pendingRequests() { return this.complaints.filter(c=>c.status!=='Resolved').length; }
+  get resolvedRequests() { return this.complaints.filter(c=>c.status==='Resolved').length; }
 
   ngOnInit() {
     void this.loadPublicCatalog();
@@ -74,19 +79,52 @@ class App implements OnInit {
     sessionStorage.setItem('session',JSON.stringify(this.session)); this.password = ''; await this.home();
   }); }
   async home() {
-    if (this.session?.isAdmin) { await this.open('Catalogue'); return; }
+    if (this.session?.isAdmin) { await this.open('Overview'); return; }
     this.profile = {...emptyProfile(),...await this.request<Profile>('profile')};
-    await this.open(this.profile.age === null ? 'Profile' : 'Matches');
+    await this.open('Home');
   }
   logout() { sessionStorage.removeItem('session'); this.session = null; this.editing = false; this.password = '';
-    this.subject = ''; this.details = ''; this.search = ''; this.district = ''; this.message = ''; }
+    this.page='Home'; this.subject = ''; this.details = ''; this.search = ''; this.district = ''; this.message = ''; }
   navigate(tab:string) { void this.run(() => this.open(tab)); }
   async open(tab:string) {
     this.page = tab;
+    if(tab==='Home') {
+      await this.loadPublicCatalog();
+      if(this.session?.isAdmin) {
+        this.schemes=await this.request<Scheme[]>('admin/schemes');
+        this.complaints=await this.request<Complaint[]>('admin/grievances');
+      } else {
+        this.savedSchemes=await this.request<Scheme[]>('saved-schemes');
+        this.complaints=await this.request<Complaint[]>('grievances');
+        this.matches=this.profile.age===null?[]:await this.request<Match[]>('matches');
+      }
+    }
+    if(tab==='Overview' && this.session?.isAdmin) {
+      this.schemes=await this.request<Scheme[]>('admin/schemes');
+      this.complaints=await this.request<Complaint[]>('admin/grievances');
+    }
     if (tab==='Matches') { this.matches = await this.request<Match[]>('matches?'+new URLSearchParams({search:this.search,district:this.district})); }
+    if (tab==='Saved') this.savedSchemes=await this.request<Scheme[]>('saved-schemes');
     if (tab==='Catalogue') { this.editing=false; this.schemes = await this.request<Scheme[]>('admin/schemes'); }
     if (tab==='Grievances') this.complaints = await this.request<Complaint[]>((this.session?.isAdmin?'admin/':'')+'grievances');
   }
+  isSaved(id:number) { return this.savedIds.has(id); }
+  async saveToggle(item:Scheme) {
+    if(!this.session){ this.openLogin(); return; }
+    await this.run(async()=>{
+      if(this.isSaved(item.id)) {
+        await this.request('saved-schemes/'+item.id,'DELETE');
+        this.savedSchemes=this.savedSchemes.filter(x=>x.id!==item.id);
+        this.message='Removed from saved schemes.';
+      } else {
+        await this.request('saved-schemes/'+item.id,'POST');
+        this.savedSchemes=[item,...this.savedSchemes];
+        this.message='Scheme saved to your list.';
+      }
+    });
+  }
+  openLogin() { this.register=false; document.querySelector('#account')?.scrollIntoView({behavior:'smooth'}); }
+  openRegistration() { this.register=true; document.querySelector('#account')?.scrollIntoView({behavior:'smooth'}); }
   saveProfile() { void this.run(async () => { await this.request('profile','PUT',this.profile); await this.open('Matches'); }); }
   file() { void this.run(async () => { await this.request('grievances','POST',{subject:this.subject,details:this.details});
     this.subject = ''; this.details = ''; await this.open('Grievances'); this.message='Grievance filed.'; }); }
