@@ -45,13 +45,12 @@ public class CitizenController(AppDb db) : ControllerBase {
     int UserId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     [HttpGet("profile")]
     public async Task<IActionResult> GetProfile() => Ok(await db.Citizens.Where(x => x.Id == UserId)
-        .Select(x => new { x.Age, x.Income, x.Category, x.Occupation, x.District, x.IsUpResident, x.IsFemale, x.IsWidowed, x.ChildrenCount, x.EducationLevel, x.HasOtherGovtPension, x.HasOtherLoanSubsidy }).SingleAsync());
+        .Select(x => new { x.Age, x.Income, x.IsUpResident, x.IsFemale, x.IsWidowed, x.ChildrenCount, x.EducationLevel, x.HasOtherGovtPension, x.HasOtherLoanSubsidy }).SingleAsync());
     [HttpPut("profile")]
     public async Task<IActionResult> Save(Profile input) {
         var user = await db.Citizens.FindAsync(UserId);
         if (user == null) return Unauthorized();
-        (user.Age,user.Income,user.Category,user.Occupation,user.District) =
-            (input.Age,input.Income,input.Category.Trim(),input.Occupation.Trim(),input.District.Trim());
+        (user.Age,user.Income) = (input.Age,input.Income);
         (user.IsUpResident,user.IsFemale,user.IsWidowed,user.ChildrenCount,user.EducationLevel,user.HasOtherGovtPension,user.HasOtherLoanSubsidy) =
             (input.IsUpResident,input.IsFemale,input.IsWidowed,input.ChildrenCount,input.EducationLevel,input.HasOtherGovtPension,input.HasOtherLoanSubsidy);
         await db.SaveChangesAsync();

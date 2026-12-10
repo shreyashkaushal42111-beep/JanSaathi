@@ -3,7 +3,7 @@ import {bootstrapApplication} from '@angular/platform-browser';
 import {FormsModule} from '@angular/forms';
 
 interface Profile {
-  age: number|null; income: number|null; category: string; occupation: string; district: string;
+  age: number|null; income: number|null;
   isUpResident:boolean; isFemale:boolean; isWidowed:boolean; childrenCount:number; educationLevel:number;
   hasOtherGovtPension:boolean; hasOtherLoanSubsidy:boolean;
 }
@@ -16,8 +16,8 @@ interface Scheme {
 }
 interface Match { scheme: Scheme; reasons: string[] }
 interface Complaint { id: number; subject: string; details: string; status: string; createdUtc:string }
-interface Session { token: string; isAdmin: boolean }
-const emptyProfile = ():Profile => ({age:null,income:null,category:'',occupation:'',district:'',isUpResident:false,isFemale:false,
+interface Session { token: string; isAdmin: boolean; email?:string }
+const emptyProfile = ():Profile => ({age:null,income:null,isUpResident:false,isFemale:false,
   isWidowed:false,childrenCount:0,educationLevel:0,hasOtherGovtPension:false,hasOtherLoanSubsidy:false});
 const emptyScheme = (): Scheme => ({id:0,name:'',description:'',department:'',sector:'',eligibility:'',requiresUpResident:false,
   requiresFemale:false,requiresWidowed:false,maxChildren:null,minEducationLevel:null,disallowOtherGovtPension:false,
@@ -27,11 +27,11 @@ const emptyScheme = (): Scheme => ({id:0,name:'',description:'',department:'',se
 @Component({selector:'jan-app',standalone:true,imports:[FormsModule],templateUrl:'./app.html'})
 class App implements OnInit {
   session: Session|null = null;
-  register = false; email = ''; password = ''; page = 'Home'; message = ''; busy = false;
+  register = false; authOpen=false; email = ''; password = ''; page = 'Home'; message = ''; busy = false;
   profile: Profile = emptyProfile();
   matches: Match[] = []; schemes: Scheme[] = []; complaints: Complaint[] = [];
-  savedSchemes:Scheme[]=[]; search = ''; district = ''; publicSearch = ''; selectedSector='All'; subject = ''; details = ''; scheme = emptyScheme(); editing = false;
-  readonly fields = ['category','occupation','district'] as const;
+  savedSchemes:Scheme[]=[]; search = ''; publicSearch = ''; selectedSector='All'; subject = ''; details = ''; scheme = emptyScheme(); editing = false;
+  readonly schemeFields = ['category','occupation','district'] as const;
   readonly statuses = ['Open','In review','Resolved'];
   get publicSchemes() {
     const q = this.publicSearch.trim().toLocaleLowerCase();
@@ -42,6 +42,7 @@ class App implements OnInit {
   get savedIds() { return new Set(this.savedSchemes.map(x=>x.id)); }
   get pendingRequests() { return this.complaints.filter(c=>c.status!=='Resolved').length; }
   get resolvedRequests() { return this.complaints.filter(c=>c.status==='Resolved').length; }
+  get filteredMatches() { return this.matches.filter(m=>this.selectedSector==='All'||m.scheme.sector===this.selectedSector); }
 
   ngOnInit() {
     void this.loadPublicCatalog();
@@ -76,7 +77,8 @@ class App implements OnInit {
   }
   signIn() { void this.run(async () => {
     this.session = await this.request<Session>('auth/'+(this.register?'register':'login'),'POST',{email:this.email,password:this.password});
-    sessionStorage.setItem('session',JSON.stringify(this.session)); this.password = ''; await this.home();
+    this.session.email=this.email;
+    sessionStorage.setItem('session',JSON.stringify(this.session)); this.password = ''; this.authOpen=false; await this.home();
   }); }
   async home() {
     if (this.session?.isAdmin) { await this.open('Overview'); return; }
@@ -84,7 +86,7 @@ class App implements OnInit {
     await this.open('Home');
   }
   logout() { sessionStorage.removeItem('session'); this.session = null; this.editing = false; this.password = '';
-    this.page='Home'; this.subject = ''; this.details = ''; this.search = ''; this.district = ''; this.message = ''; }
+    this.page='Home'; this.subject = ''; this.details = ''; this.search = ''; this.message = ''; }
   navigate(tab:string) { void this.run(() => this.open(tab)); }
   async open(tab:string) {
     this.page = tab;
@@ -103,7 +105,7 @@ class App implements OnInit {
       this.schemes=await this.request<Scheme[]>('admin/schemes');
       this.complaints=await this.request<Complaint[]>('admin/grievances');
     }
-    if (tab==='Matches') { this.matches = await this.request<Match[]>('matches?'+new URLSearchParams({search:this.search,district:this.district})); }
+    if (tab==='Matches') { this.matches = await this.request<Match[]>('matches?'+new URLSearchParams({search:this.search})); }
     if (tab==='Saved') this.savedSchemes=await this.request<Scheme[]>('saved-schemes');
     if (tab==='Catalogue') { this.editing=false; this.schemes = await this.request<Scheme[]>('admin/schemes'); }
     if (tab==='Grievances') this.complaints = await this.request<Complaint[]>((this.session?.isAdmin?'admin/':'')+'grievances');
@@ -123,8 +125,9 @@ class App implements OnInit {
       }
     });
   }
-  openLogin() { this.register=false; document.querySelector('#account')?.scrollIntoView({behavior:'smooth'}); }
-  openRegistration() { this.register=true; document.querySelector('#account')?.scrollIntoView({behavior:'smooth'}); }
+  openLogin() { this.register=false; this.authOpen=true; }
+  openRegistration() { this.register=true; this.authOpen=true; }
+  closeAuth() { this.authOpen=false; this.password=''; }
   saveProfile() { void this.run(async () => { await this.request('profile','PUT',this.profile); await this.open('Matches'); }); }
   file() { void this.run(async () => { await this.request('grievances','POST',{subject:this.subject,details:this.details});
     this.subject = ''; this.details = ''; await this.open('Grievances'); this.message='Grievance filed.'; }); }

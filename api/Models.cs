@@ -24,8 +24,6 @@ public class Citizen {
 public record Credentials([Required, EmailAddress, MaxLength(254)] string Email,
     [Required, StringLength(128, MinimumLength=10)] string Password);
 public record Profile([property: System.Text.Json.Serialization.JsonRequired] [Range(0,120)] int Age, [property: System.Text.Json.Serialization.JsonRequired] [Range(0,int.MaxValue)] int Income,
-    [Required, MaxLength(100)] string Category, [Required, MaxLength(100)] string Occupation,
-    [Required, MaxLength(100)] string District,
     bool IsUpResident, bool IsFemale, bool IsWidowed, [Range(0,30)] int ChildrenCount,
     [Range(0,4)] int EducationLevel, bool HasOtherGovtPension, bool HasOtherLoanSubsidy);
 public class Scheme {
