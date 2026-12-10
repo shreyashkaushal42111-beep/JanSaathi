@@ -2,30 +2,53 @@ import {Component, OnInit, provideZoneChangeDetection} from '@angular/core';
 import {bootstrapApplication} from '@angular/platform-browser';
 import {FormsModule} from '@angular/forms';
 
-interface Profile { age: number|null; income: number|null; category: string; occupation: string; district: string }
+interface Profile {
+  age: number|null; income: number|null; category: string; occupation: string; district: string;
+  isUpResident:boolean; isFemale:boolean; isWidowed:boolean; childrenCount:number; educationLevel:number;
+  hasOtherGovtPension:boolean; hasOtherLoanSubsidy:boolean;
+}
 interface Scheme {
-  id: number; name: string; description: string; minAge: number; maxAge: number; maxIncome: number|null;
-  category: string; occupation: string; district: string; documents: string; nextSteps: string;
+  id: number; name: string; description: string; department:string; sector:string; eligibility:string;
+  requiresUpResident:boolean; requiresFemale:boolean; requiresWidowed:boolean; maxChildren:number|null;
+  minEducationLevel:number|null; disallowOtherGovtPension:boolean; disallowOtherLoanSubsidy:boolean;
+  minAge: number; maxAge: number; maxIncome: number|null; category: string; occupation: string; district: string;
+  documents: string; nextSteps: string; sourceUrl:string; applyUrl:string; lastVerifiedUtc:string; isSample:boolean;
 }
 interface Match { scheme: Scheme; reasons: string[] }
 interface Complaint { id: number; subject: string; details: string; status: string }
 interface Session { token: string; isAdmin: boolean }
-const emptyScheme = (): Scheme => ({id:0,name:'',description:'',minAge:0,maxAge:120,maxIncome:null,
-  category:'',occupation:'',district:'',documents:'',nextSteps:''});
+const emptyProfile = ():Profile => ({age:null,income:null,category:'',occupation:'',district:'',isUpResident:false,isFemale:false,
+  isWidowed:false,childrenCount:0,educationLevel:0,hasOtherGovtPension:false,hasOtherLoanSubsidy:false});
+const emptyScheme = (): Scheme => ({id:0,name:'',description:'',department:'',sector:'',eligibility:'',requiresUpResident:false,
+  requiresFemale:false,requiresWidowed:false,maxChildren:null,minEducationLevel:null,disallowOtherGovtPension:false,
+  disallowOtherLoanSubsidy:false,minAge:0,maxAge:120,maxIncome:null,category:'',occupation:'',district:'',documents:'',
+  nextSteps:'',sourceUrl:'',applyUrl:'',lastVerifiedUtc:new Date().toISOString(),isSample:false});
 
 @Component({selector:'jan-app',standalone:true,imports:[FormsModule],templateUrl:'./app.html'})
 class App implements OnInit {
   session: Session|null = null;
   register = false; email = ''; password = ''; page = 'Profile'; message = ''; busy = false;
-  profile: Profile = {age:null,income:null,category:'',occupation:'',district:''};
+  profile: Profile = emptyProfile();
   matches: Match[] = []; schemes: Scheme[] = []; complaints: Complaint[] = [];
-  search = ''; district = ''; subject = ''; details = ''; scheme = emptyScheme(); editing = false;
+  search = ''; district = ''; publicSearch = ''; subject = ''; details = ''; scheme = emptyScheme(); editing = false;
   readonly fields = ['category','occupation','district'] as const;
   readonly statuses = ['Open','In review','Resolved'];
+  get publicSchemes() {
+    const q = this.publicSearch.trim().toLocaleLowerCase();
+    return this.schemes.filter(s => !q || `${s.name} ${s.description} ${s.department} ${s.sector} ${s.eligibility}`.toLocaleLowerCase().includes(q));
+  }
 
   ngOnInit() {
+    void this.loadPublicCatalog();
     const saved = sessionStorage.getItem('session');
-    if (saved) { this.session = JSON.parse(saved); void this.run(() => this.home()); }
+    if (saved) {
+      try { this.session = JSON.parse(saved); void this.run(() => this.home()); }
+      catch { sessionStorage.removeItem('session'); }
+    }
+  }
+  async loadPublicCatalog() {
+    try { this.schemes = await this.request<Scheme[]>('schemes'); }
+    catch { this.message = 'Scheme catalogue is temporarily unavailable. Please try again shortly.'; }
   }
   async request<T>(path: string, method='GET', body?: unknown): Promise<T> {
     const headers: Record<string,string> = {};
@@ -52,7 +75,7 @@ class App implements OnInit {
   }); }
   async home() {
     if (this.session?.isAdmin) { await this.open('Catalogue'); return; }
-    this.profile = await this.request<Profile>('profile');
+    this.profile = {...emptyProfile(),...await this.request<Profile>('profile')};
     await this.open(this.profile.age === null ? 'Profile' : 'Matches');
   }
   logout() { sessionStorage.removeItem('session'); this.session = null; this.editing = false; this.password = '';
@@ -60,7 +83,7 @@ class App implements OnInit {
   navigate(tab:string) { void this.run(() => this.open(tab)); }
   async open(tab:string) {
     this.page = tab;
-    if (tab==='Matches') { this.matches = []; this.matches = await this.request<Match[]>('matches?'+new URLSearchParams({search:this.search,district:this.district})); }
+    if (tab==='Matches') { this.matches = await this.request<Match[]>('matches?'+new URLSearchParams({search:this.search,district:this.district})); }
     if (tab==='Catalogue') { this.editing=false; this.schemes = await this.request<Scheme[]>('admin/schemes'); }
     if (tab==='Grievances') this.complaints = await this.request<Complaint[]>((this.session?.isAdmin?'admin/':'')+'grievances');
   }

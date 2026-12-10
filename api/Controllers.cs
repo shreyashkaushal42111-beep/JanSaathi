@@ -6,6 +6,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace JanSaathi;
 
+[ApiController, Route("api/schemes")]
+public class SchemesController(AppDb db) : ControllerBase {
+    [HttpGet]
+    [AllowAnonymous]
+    public async Task<IActionResult> List([FromQuery] string? search, [FromQuery] string? sector) {
+        var query = db.Schemes.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(search)) query = query.Where(x => x.Name.Contains(search) || x.Description.Contains(search) || x.Eligibility.Contains(search));
+        if (!string.IsNullOrWhiteSpace(sector)) query = query.Where(x => x.Sector == sector);
+        return Ok(await query.OrderBy(x => x.Name).ToListAsync());
+    }
+}
+
 [ApiController, Route("api/auth")]
 public class AuthController(AppDb db, Auth auth) : ControllerBase {
     [HttpPost("register")]
@@ -33,13 +45,15 @@ public class CitizenController(AppDb db) : ControllerBase {
     int UserId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     [HttpGet("profile")]
     public async Task<IActionResult> GetProfile() => Ok(await db.Citizens.Where(x => x.Id == UserId)
-        .Select(x => new { x.Age, x.Income, x.Category, x.Occupation, x.District }).SingleAsync());
+        .Select(x => new { x.Age, x.Income, x.Category, x.Occupation, x.District, x.IsUpResident, x.IsFemale, x.IsWidowed, x.ChildrenCount, x.EducationLevel, x.HasOtherGovtPension, x.HasOtherLoanSubsidy }).SingleAsync());
     [HttpPut("profile")]
     public async Task<IActionResult> Save(Profile input) {
         var user = await db.Citizens.FindAsync(UserId);
         if (user == null) return Unauthorized();
         (user.Age,user.Income,user.Category,user.Occupation,user.District) =
             (input.Age,input.Income,input.Category.Trim(),input.Occupation.Trim(),input.District.Trim());
+        (user.IsUpResident,user.IsFemale,user.IsWidowed,user.ChildrenCount,user.EducationLevel,user.HasOtherGovtPension,user.HasOtherLoanSubsidy) =
+            (input.IsUpResident,input.IsFemale,input.IsWidowed,input.ChildrenCount,input.EducationLevel,input.HasOtherGovtPension,input.HasOtherLoanSubsidy);
         await db.SaveChangesAsync();
         return NoContent();
     }

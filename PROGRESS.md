@@ -4,11 +4,11 @@
 |---|---|
 | Backend | Release build passed with warnings treated as errors |
 | Angular UI | Production build passed |
-| Docker and Compose | Publish layout and Compose configuration verified. Live smoke test blocked until Windows restarts. |
+| Docker and Compose | Live Compose and SQL Server smoke test passed on port 18080; see latest run below. |
 | xUnit | 14 eligibility and authentication tests passed |
 | Docs and CI | Runbooks written and workflow passed actionlint |
 
-For the API, set SQL_CONNECTION, JWT_KEY (at least 32 UTF-8 bytes), ADMIN_EMAIL and ADMIN_PASSWORD (10–128 characters) in the environment. Start SQL Server and run `dotnet run --project api --urls http://localhost:5080`. Open /swagger or /health. The initial migration creates the tables and five fictional examples.
+For the API, set SQL_CONNECTION, JWT_KEY (at least 32 UTF-8 bytes), ADMIN_EMAIL and ADMIN_PASSWORD (10–128 characters) in the environment. Start SQL Server and run `dotnet run --project api --urls http://localhost:5080`. Open /swagger or /health. Migrations create the tables and load source-backed scheme guides.
 
 Backend Release build passed with warnings treated as errors. Database startup verification requires SQL Server.
 For frontend development, run npm ci and npm start in ui with the API listening on port 5080. Production output is ui/dist/ui/browser.
@@ -37,3 +37,11 @@ Docker Desktop's latest screenshot still says Virtual Machine Platform is not en
 The GitHub Actions workflow targets an Ubuntu runner, supports manual dispatch, and smoke-tests the Compose stack on port 18080. It passed actionlint. This checkout has no Git remote, and the connected GitHub account has no accessible JanSaathi repository. No alternate Linux runner is configured in this session, so no remote run started. Azure deployment instructions are in DEPLOY.md.
 
 Live Compose and SQL Server smoke test passed on port 18080 at 2026-12-10 23:08 +05:30. SQL health, EF migration and seed, SPA fallback, Swagger, citizen authentication, scheme matching, admin scheme CRUD, and grievance status were verified.
+
+## Product upgrade in progress
+
+The user asked to replace the hackathon demo feel with a usable service. Implemented: public scheme browsing before sign-in; responsive citizen/admin screens; expanded applicant profile questions and profile-based screening; scheme source, application, and last-verified metadata; clearer matching and support-request language; and a migration replacing five fictional records with three Uttar Pradesh government scheme guides (Kanya Sumangala, CM-YUVA, Widow Pension) linked to official sources. No official eligibility outcome is promised. Sources are listed in README.md.
+
+Angular production build and .NET Release publish passed. Applied the migration to the live Compose stack on port 18080 without deleting its SQL volume. `/health` returns `healthy`, `/api/schemes` returns three official guides and zero sample records, and the SPA root returns HTTP 200. Generated admin password is stored in gitignored `.env` under `ADMIN_PASSWORD`; use its `ADMIN_EMAIL` to sign in. Existing account data and grievances remain in the SQL volume.
+
+Current URL: http://localhost:18080. To run it later, start Docker Desktop and run `docker compose -p jansaathi-smoke up -d` from the repository. The `.env` file contains the matching SQL, JWT, and admin environment values and must be kept private. Future fresh installs apply the same migration and seed the source-backed catalogue.

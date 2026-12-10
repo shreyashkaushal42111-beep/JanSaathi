@@ -1,6 +1,6 @@
 # JanSaathi
 
-JanSaathi is a hackathon MVP for exploring five fictional Uttar Pradesh schemes, understanding profile matches, and tracking grievances. Every scheme is labelled as sample data.
+JanSaathi is an independent Uttar Pradesh scheme information and citizen-support app. The catalogue starts with three guides based on state government department pages and orders. Every guide links to its source and application portal. JanSaathi does not submit applications or make official eligibility decisions.
 
 ## Run locally
 
@@ -12,25 +12,30 @@ Copy-Item .env.example .env
 docker compose up --build
 ```
 
-Use a strong SQL password with uppercase, lowercase, digits and punctuation such as `!` or `_`. Use a random JWT key of at least 32 bytes and an admin password of 10–128 characters. The first startup applies the migration and seeds the sample catalogue and administrator. SQL Server keeps data in the Compose volume.
+Use a strong SQL password with uppercase, lowercase, digits and punctuation such as `!` or `_`. Use a random JWT key of at least 32 bytes and an admin password of 10–128 characters. The first startup applies migrations and seeds the administrator and source-backed scheme guides. SQL Server keeps data in the Compose volume.
 
 Open [JanSaathi](http://localhost:8080), [Swagger](http://localhost:8080/swagger), or [health](http://localhost:8080/health).
 
 If port 8080 is in use, set `APP_PORT=18080` in `.env` and use port 18080 in the browser.
 
-1. Register a citizen and save a profile with age 22, annual income ₹120,000, category General, occupation Student and district Lucknow.
-2. Review the matching reasons, required documents and next steps. Search by name or description and filter by scheme district.
-3. File a grievance. Sign in as the seeded administrator to manage schemes and update the grievance status, then return as the citizen to check the update.
+1. Browse scheme summaries without an account. Open an official source and application portal for current instructions.
+2. Register to save applicant details and see possible profile matches. Matching screens the profile conditions recorded in the catalogue; confirm any additional conditions with the department.
+3. Send a JanSaathi support request and track its status. Requests are handled by the app administrator; they are not submitted to a government grievance portal.
 
-## Develop and test
+## Official catalogue sources
+
+- [Mukhyamantri Kanya Sumangala Yojana process and document guide](https://mksy.up.gov.in/women_welfare/pdf/MKSY-Citizen-Process.pdf) · [application portal](https://mksy.up.gov.in/)
+- [CM-YUVA scheme page](https://msme1connect.up.gov.in/scheme-list/-mukhyamantri-yuva-udyami-vikas-abhiyan-yojana-%28cm-yuva%29) · [application portal](https://diupmsme.upsdc.gov.in/)
+- [Widow Pension Scheme government order, May 2025](https://mahilakalyan.up.nic.in/GOupload/bd9e230072025110758.pdf) · [application portal](https://sspy-up.gov.in/)
+
+## Develop
 
 For native builds on Windows, install the .NET and Node LTS toolchains with `winget install -e --id Microsoft.DotNet.SDK.10` and `winget install -e --id OpenJS.NodeJS.LTS`. Node 24 includes npm. Use a reachable SQL Server database and set `SQL_CONNECTION`, `JWT_KEY`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the API process environment.
 
 ```text
 dotnet run --project api --urls http://localhost:5080
-dotnet test tests -c Release
+npm ci && npm start   # run from ui in another terminal
+npm run build         # run from ui for the production bundle
 ```
-
-In another terminal, run `npm ci` and `npm start` from `ui`. The dev server proxies API requests to port 5080. Run `npm run build` for the production bundle.
 
 See [DEPLOY.md](DEPLOY.md) for Azure and [PROGRESS.md](PROGRESS.md) for verification status.

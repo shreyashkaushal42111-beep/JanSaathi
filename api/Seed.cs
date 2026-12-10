@@ -8,7 +8,11 @@ public static class Seed {
             throw new InvalidOperationException("Invalid administrator email or password.");
         var normalized = Auth.Normalize(email);
         var existing = await db.Citizens.SingleOrDefaultAsync(x => x.Email == normalized);
-        if (existing?.IsAdmin == true) return;
+        if (existing?.IsAdmin == true) {
+            auth.SetPassword(existing, password);
+            await db.SaveChangesAsync();
+            return;
+        }
         if (existing != null) throw new InvalidOperationException("Admin email belongs to a citizen.");
         var admin = new Citizen { Email = normalized, IsAdmin = true };
         auth.SetPassword(admin,password);
