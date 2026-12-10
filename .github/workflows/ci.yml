@@ -1,0 +1,79 @@
+name: JanSaathi CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: dotnet test tests -c Release -warnaserror
+      - run: npm ci && npm run build
+        working-directory: ui
+      - name: Build and smoke-test Compose stack
+        run: |
+          export SQL_PASSWORD="Ci!$(openssl rand -hex 24)"
+          export JWT_KEY="$(openssl rand -hex 32)"
+          export ADMIN_EMAIL=admin@example.test
+          export ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          trap 'docker compose logs --tail=80; docker compose down -v' EXIT
+          docker compose config --quiet
+          docker compose up --build -d
+          url=http://localhost:8080
+          for attempt in {1..45}; do
+            if curl -fsS "$url/health"; then break; fi
+            sleep 3
+          done
+          curl -fsS "$url/health"
+          curl -fsS "$url/demo" | grep -q '<jan-app>'
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+
+          def api(path, method="GET", body=None, token=None, expected=200):
+              headers = {"Content-Type": "application/json"}
+              if token:
+                  headers["Authorization"] = "Bearer " + token
+              data = None if body is None else json.dumps(body).encode()
+              request = urllib.request.Request("http://localhost:8080/api/" + path, data, headers, method=method)
+              try:
+                  with urllib.request.urlopen(request, timeout=15) as response:
+                      payload = response.read()
+                      assert response.status == expected, response.status
+                      return json.loads(payload) if payload else None
+              except urllib.error.HTTPError as error:
+                  assert error.code == expected, (path, error.code, error.read())
+
+          citizen = api("auth/register", "POST", {"email": "citizen@example.test", "password": "citizen-smoke-pass"})["token"]
+          profile = {"age": 22, "income": 120000, "category": "General", "occupation": "Student", "district": "Lucknow"}
+          api("profile", "PUT", profile, citizen, 204)
+          matches = api("matches?search=library&district=Lucknow", token=citizen)
+          assert len(matches) == 1 and matches[0]["scheme"]["isSample"] and matches[0]["reasons"]
+          grievance = api("grievances", "POST", {"subject": "Demo", "details": "Smoke test"}, citizen)
+          api("admin/schemes", token=citizen, expected=403)
+          admin = api("auth/login", "POST", {"email": os.environ["ADMIN_EMAIL"], "password": os.environ["ADMIN_PASSWORD"]})["token"]
+          catalogue = api("admin/schemes", token=admin)
+          assert len(catalogue) == 5 and all(scheme["isSample"] for scheme in catalogue)
+          sample = {**catalogue[0], "name": "CI test scheme"}
+          created = api("admin/schemes", "POST", sample, admin)
+          path = f"admin/schemes/{created['id']}"
+          api(path, "PUT", {**created, "name": "Updated CI scheme"}, admin, 204)
+          assert any(scheme["name"] == "Updated CI scheme" for scheme in api("admin/schemes", token=admin))
+          api(path, "DELETE", token=admin, expected=204)
+          api(f"admin/grievances/{grievance['id']}", "PUT", {"status": "Resolved"}, admin, 204)
+          assert api("grievances", token=citizen)[0]["status"] == "Resolved"
+          PY
