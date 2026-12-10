@@ -1,0 +1,84 @@
+import {Component, OnInit, provideZoneChangeDetection} from '@angular/core';
+import {bootstrapApplication} from '@angular/platform-browser';
+import {FormsModule} from '@angular/forms';
+
+interface Profile { age: number|null; income: number|null; category: string; occupation: string; district: string }
+interface Scheme {
+  id: number; name: string; description: string; minAge: number; maxAge: number; maxIncome: number|null;
+  category: string; occupation: string; district: string; documents: string; nextSteps: string;
+}
+interface Match { scheme: Scheme; reasons: string[] }
+interface Complaint { id: number; subject: string; details: string; status: string }
+interface Session { token: string; isAdmin: boolean }
+const emptyScheme = (): Scheme => ({id:0,name:'',description:'',minAge:0,maxAge:120,maxIncome:null,
+  category:'',occupation:'',district:'',documents:'',nextSteps:''});
+
+@Component({selector:'jan-app',standalone:true,imports:[FormsModule],templateUrl:'./app.html'})
+class App implements OnInit {
+  session: Session|null = null;
+  register = false; email = ''; password = ''; page = 'Profile'; message = ''; busy = false;
+  profile: Profile = {age:null,income:null,category:'',occupation:'',district:''};
+  matches: Match[] = []; schemes: Scheme[] = []; complaints: Complaint[] = [];
+  search = ''; district = ''; subject = ''; details = ''; scheme = emptyScheme(); editing = false;
+  readonly fields = ['category','occupation','district'] as const;
+  readonly statuses = ['Open','In review','Resolved'];
+
+  ngOnInit() {
+    const saved = sessionStorage.getItem('session');
+    if (saved) { this.session = JSON.parse(saved); void this.run(() => this.home()); }
+  }
+  async request<T>(path: string, method='GET', body?: unknown): Promise<T> {
+    const headers: Record<string,string> = {};
+    if (this.session) headers['Authorization'] = 'Bearer ' + this.session.token;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const res = await fetch('/api/'+path,{method,headers,body:JSON.stringify(body)});
+    const data = await res.text();
+    const result = data && res.headers.get('content-type')?.includes('json') ? JSON.parse(data) : null;
+    if (!res.ok) {
+      if (res.status === 401 && this.session) { this.logout(); throw Error('Your session expired. Sign in again.'); }
+      throw Error(result?.detail || Object.values(result?.errors || {}).flat().join(' ') || 'Request failed ('+res.status+').');
+    }
+    return result as T;
+  }
+  async run(action: () => Promise<void>) {
+    if (this.busy) return;
+    this.busy = true; this.message = '';
+    try { await action(); } catch (e) { this.message = e instanceof Error ? e.message : 'Please try again.'; }
+    finally { this.busy = false; }
+  }
+  signIn() { void this.run(async () => {
+    this.session = await this.request<Session>('auth/'+(this.register?'register':'login'),'POST',{email:this.email,password:this.password});
+    sessionStorage.setItem('session',JSON.stringify(this.session)); this.password = ''; await this.home();
+  }); }
+  async home() {
+    if (this.session?.isAdmin) { await this.open('Catalogue'); return; }
+    this.profile = await this.request<Profile>('profile');
+    await this.open(this.profile.age === null ? 'Profile' : 'Matches');
+  }
+  logout() { sessionStorage.removeItem('session'); this.session = null; this.editing = false; this.password = '';
+    this.subject = ''; this.details = ''; this.search = ''; this.district = ''; this.message = ''; }
+  navigate(tab:string) { void this.run(() => this.open(tab)); }
+  async open(tab:string) {
+    this.page = tab;
+    if (tab==='Matches') { this.matches = []; this.matches = await this.request<Match[]>('matches?'+new URLSearchParams({search:this.search,district:this.district})); }
+    if (tab==='Catalogue') { this.editing=false; this.schemes = await this.request<Scheme[]>('admin/schemes'); }
+    if (tab==='Grievances') this.complaints = await this.request<Complaint[]>((this.session?.isAdmin?'admin/':'')+'grievances');
+  }
+  saveProfile() { void this.run(async () => { await this.request('profile','PUT',this.profile); await this.open('Matches'); }); }
+  file() { void this.run(async () => { await this.request('grievances','POST',{subject:this.subject,details:this.details});
+    this.subject = ''; this.details = ''; await this.open('Grievances'); this.message='Grievance filed.'; }); }
+  status(item:Complaint, status:string) { void this.run(async () => {
+    try { await this.request('admin/grievances/'+item.id,'PUT',{status}); this.message='Status updated.'; }
+    finally { await this.open('Grievances'); }
+  }); }
+  edit(item?:Scheme) { this.scheme = item ? {...item} : emptyScheme(); this.editing=true; this.message=''; }
+  saveScheme() { void this.run(async () => {
+    const id = this.scheme.id;
+    await this.request('admin/schemes'+(id?'/'+id:''),id?'PUT':'POST',this.scheme); await this.open('Catalogue');
+  }); }
+  remove(item:Scheme) { if (confirm('Delete '+item.name+'?')) void this.run(async () => {
+    await this.request('admin/schemes/'+item.id,'DELETE'); await this.open('Catalogue');
+  }); }
+}
+bootstrapApplication(App,{providers:[provideZoneChangeDetection()]}).catch(console.error);
+

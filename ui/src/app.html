@@ -1,0 +1,62 @@
+<header><div class="bar"><strong class="brand"><i aria-hidden="true">ज</i> JanSaathi</strong><span>Uttar Pradesh</span>
+@if (session) { <button class="quiet" [disabled]="busy" (click)="logout()">Sign out</button> }</div></header>
+<main>
+@if (!session) {
+  <div class="welcome"><section><p class="eyebrow">Citizen services</p><h1>Find schemes<br>for your profile.</h1>
+  <p class="intro">Explore sample Uttar Pradesh schemes, check what documents you need, and track your grievances.</p>
+  <p class="note">Demo catalogue · All eligibility rules are fictional.</p></section>
+  <form class="panel" (ngSubmit)="signIn()" #auth="ngForm"><h2>{{register?'Create an account':'Sign in'}}</h2>
+  <label>Email address<input name="email" type="email" autocomplete="email" required email maxlength="254" [(ngModel)]="email"></label>
+  <label>Password<input name="password" type="password" [autocomplete]="register?'new-password':'current-password'" required minlength="10" maxlength="128" [(ngModel)]="password"></label>
+  @if(register){<small>Use 10–128 characters.</small>}
+  <button [disabled]="busy || auth.invalid">{{register?'Create account':'Sign in'}}</button>
+  <button type="button" class="quiet" [disabled]="busy" (click)="register=!register; message=''">{{register?'Already registered? Sign in':'New here? Create an account'}}</button></form></div>
+} @else {
+  <p class="eyebrow">{{session.isAdmin?'Administrator':'Citizen workspace'}}</p><h1>{{page}}</h1>
+  <nav>@for(tab of (session.isAdmin?['Catalogue','Grievances']:['Profile','Matches','Grievances']);track tab){
+    <button [class.selected]="page===tab" [disabled]="busy" (click)="navigate(tab)">{{tab}}</button>}</nav>
+  @if(page==='Profile'){
+    <form class="panel" (ngSubmit)="saveProfile()" #p="ngForm"><h2>Your details</h2>
+    <div class="grid"><label>Age<input type="number" name="age" min="0" max="120" required [(ngModel)]="profile.age"></label>
+    <label>Annual income (₹)<input type="number" name="income" min="0" max="2147483647" required [(ngModel)]="profile.income"></label>
+    @for(field of fields;track field){<label>{{field}}<input [name]="field" required maxlength="100" [(ngModel)]="profile[field]"></label>}</div>
+    <button [disabled]="busy || p.invalid">Save and find matches</button></form>
+  }
+  @if(page==='Matches'){
+    <form class="filters" (ngSubmit)="navigate('Matches')"><label>Search schemes<input name="search" [(ngModel)]="search"></label>
+    <label>District-specific schemes<input name="district" placeholder="Any district" [(ngModel)]="district"></label><button [disabled]="busy">Apply filters</button></form>
+    @for(m of matches;track m.scheme.id){<article><small>Sample scheme</small><h2>{{m.scheme.name}}</h2><p>{{m.scheme.description}}</p>
+    <h3>Why you are eligible</h3><ul>@for(r of m.reasons;track r){<li>{{r}}</li>}</ul>
+    <h3>Documents</h3><p>{{m.scheme.documents}}</p><h3>Next steps</h3><p>{{m.scheme.nextSteps}}</p></article>}
+    @empty { @if(!busy && !message){<p>No matching schemes. Review your profile or change the filters.</p>} }
+  }
+  @if(page==='Grievances'){
+    @if(!session.isAdmin){<form class="panel" (ngSubmit)="file()" #g="ngForm"><h2>File a grievance</h2>
+    <label>Subject<input name="subject" required maxlength="150" [(ngModel)]="subject"></label>
+    <label>Details<textarea name="details" required maxlength="2000" [(ngModel)]="details"></textarea></label>
+    <button [disabled]="busy || g.invalid">Submit grievance</button></form>}
+    <h2>{{session.isAdmin?'Grievance queue':'Your grievances'}}</h2>
+    @for(c of complaints;track c.id){<article><small>Grievance #{{c.id}} · {{c.status}}</small><h3>{{c.subject}}</h3><p>{{c.details}}</p>
+    @if(session.isAdmin){<label>Update status<select #select [ngModel]="c.status" [disabled]="busy" (change)="status(c,select.value)">
+    @for(s of statuses;track s){<option [value]="s">{{s}}</option>}</select></label>}</article>} @empty {<p>No grievances filed.</p>}
+  }
+  @if(page==='Catalogue'){
+    @if(editing){<form class="panel" #s="ngForm" (ngSubmit)="saveScheme()"><h2>{{scheme.id?'Edit':'Add'}} sample scheme</h2>
+    <label>Name<input name="name" required maxlength="150" [(ngModel)]="scheme.name"></label>
+    <label>Description<textarea name="description" required maxlength="1200" [(ngModel)]="scheme.description"></textarea></label>
+    <div class="grid"><label>Minimum age<input type="number" name="minAge" min="0" max="120" required [(ngModel)]="scheme.minAge"></label>
+    <label>Maximum age<input type="number" name="maxAge" [min]="scheme.minAge" max="120" required [(ngModel)]="scheme.maxAge"></label>
+    <label>Annual income cap (optional)<input type="number" name="maxIncome" min="0" max="2147483647" [(ngModel)]="scheme.maxIncome"></label>
+    @for(field of fields;track field){<label>{{field}} (optional)<input [name]="field" maxlength="100" [(ngModel)]="scheme[field]"></label>}</div>
+    <label>Documents<textarea name="documents" required maxlength="1000" [(ngModel)]="scheme.documents"></textarea></label>
+    <label>Next steps<textarea name="nextSteps" required maxlength="1000" [(ngModel)]="scheme.nextSteps"></textarea></label>
+    <button [disabled]="busy || s.invalid">Save scheme</button> <button type="button" class="quiet" (click)="editing=false">Cancel</button></form>}
+    @else{<button (click)="edit()">Add sample scheme</button>
+    @for(item of schemes;track item.id){<article><small>Sample scheme</small><h2>{{item.name}}</h2><p>{{item.description}}</p>
+    <button class="quiet" (click)="edit(item)">Edit</button> <button class="quiet" (click)="remove(item)">Delete</button></article>}}
+  }
+}
+@if(message){<p class="notice" role="alert">{{message}}</p>}
+@if(busy){<p role="status">Loading…</p>}
+</main><footer>JanSaathi · Hackathon demo · Fictional scheme data</footer>
+
