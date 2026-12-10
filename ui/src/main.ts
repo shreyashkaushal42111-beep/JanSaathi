@@ -1,148 +1,96 @@
 import {Component, OnInit, provideZoneChangeDetection} from '@angular/core';
 import {bootstrapApplication} from '@angular/platform-browser';
 import {FormsModule} from '@angular/forms';
+import {DatePipe} from '@angular/common';
 
-interface Profile {
-  age: number|null; income: number|null;
-  isUpResident:boolean; isFemale:boolean; isWidowed:boolean; childrenCount:number; educationLevel:number;
-  hasOtherGovtPension:boolean; hasOtherLoanSubsidy:boolean;
-}
-interface Scheme {
-  id: number; name: string; description: string; department:string; sector:string; eligibility:string;
-  requiresUpResident:boolean; requiresFemale:boolean; requiresWidowed:boolean; maxChildren:number|null;
-  minEducationLevel:number|null; disallowOtherGovtPension:boolean; disallowOtherLoanSubsidy:boolean;
-  minAge: number; maxAge: number; maxIncome: number|null; category: string; occupation: string; district: string;
-  documents: string; nextSteps: string; sourceUrl:string; applyUrl:string; lastVerifiedUtc:string; isSample:boolean;
-}
-interface Match { scheme: Scheme; reasons: string[] }
-interface Complaint { id: number; subject: string; details: string; status: string; createdUtc:string }
-interface Session { token: string; isAdmin: boolean; email?:string }
-const emptyProfile = ():Profile => ({age:null,income:null,isUpResident:false,isFemale:false,
-  isWidowed:false,childrenCount:0,educationLevel:0,hasOtherGovtPension:false,hasOtherLoanSubsidy:false});
-const emptyScheme = (): Scheme => ({id:0,name:'',description:'',department:'',sector:'',eligibility:'',requiresUpResident:false,
-  requiresFemale:false,requiresWidowed:false,maxChildren:null,minEducationLevel:null,disallowOtherGovtPension:false,
-  disallowOtherLoanSubsidy:false,minAge:0,maxAge:120,maxIncome:null,category:'',occupation:'',district:'',documents:'',
-  nextSteps:'',sourceUrl:'',applyUrl:'',lastVerifiedUtc:new Date().toISOString(),isSample:false});
+type Language = 'en' | 'hi';
+type ComplaintStatus = 'submitted' | 'progress' | 'resolved';
+interface Category { id:string; icon:string; en:string; hi:string }
+interface DemoScheme { id:string; category:string; titleEn:string; titleHi:string; benefitEn:string; benefitHi:string; forEn:string; forHi:string }
+interface Complaint { id:string; category:string; location:string; details:string; photoName:string; photoData?:string; status:ComplaintStatus; createdAt:string; progressAt?:string; resolvedAt?:string }
+interface Draft { category:string; location:string; details:string; photoName:string; photoData?:string }
 
-@Component({selector:'jan-app',standalone:true,imports:[FormsModule],templateUrl:'./app.html'})
+const categories:Category[] = [
+  {id:'road',icon:'↗',en:'Road',hi:'सड़क'}, {id:'water',icon:'◉',en:'Water',hi:'पानी'},
+  {id:'sanitation',icon:'✦',en:'Sanitation',hi:'सफाई'}, {id:'streetlight',icon:'☼',en:'Street light',hi:'स्ट्रीट लाइट'},
+  {id:'other',icon:'＋',en:'Other',hi:'अन्य'}
+];
+const schemes:DemoScheme[] = [
+  {id:'student',category:'student',titleEn:'DEMO SCHEME: Student Support',titleHi:'डेमो योजना: विद्यार्थी सहायता',benefitEn:'An example listing for education-related support.',benefitHi:'शिक्षा से जुड़ी सहायता के लिए एक उदाहरण।',forEn:'Example profile: a student looking for education-related support.',forHi:'उदाहरण: शिक्षा से जुड़ी सहायता खोज रहा विद्यार्थी।'},
+  {id:'farmer',category:'farmer',titleEn:'DEMO SCHEME: Farmer Services',titleHi:'डेमो योजना: किसान सेवा',benefitEn:'An example listing for information about farmer services.',benefitHi:'किसान सेवाओं की जानकारी के लिए एक उदाहरण।',forEn:'Example profile: a farmer exploring available public services.',forHi:'उदाहरण: उपलब्ध सार्वजनिक सेवाएँ देख रहा किसान।'},
+  {id:'senior',category:'senior',titleEn:'DEMO SCHEME: Senior Citizen Help',titleHi:'डेमो योजना: वरिष्ठ नागरिक सहायता',benefitEn:'An example listing for senior citizen service information.',benefitHi:'वरिष्ठ नागरिक सेवाओं की जानकारी के लिए एक उदाहरण।',forEn:'Example profile: a senior citizen looking for service information.',forHi:'उदाहरण: सेवा की जानकारी खोज रहे वरिष्ठ नागरिक।'}
+];
+const emptyDraft = ():Draft => ({category:'',location:'',details:'',photoName:''});
+
+@Component({selector:'jan-app',standalone:true,imports:[FormsModule,DatePipe],templateUrl:'./app.html'})
 class App implements OnInit {
-  session: Session|null = null;
-  register = false; authOpen=false; email = ''; password = ''; page = 'Home'; message = ''; busy = false;
-  profile: Profile = emptyProfile();
-  matches: Match[] = []; schemes: Scheme[] = []; complaints: Complaint[] = [];
-  savedSchemes:Scheme[]=[]; search = ''; publicSearch = ''; selectedSector='All'; subject = ''; details = ''; scheme = emptyScheme(); editing = false;
-  readonly schemeFields = ['category','occupation','district'] as const;
-  readonly statuses = ['Open','In review','Resolved'];
-  get publicSchemes() {
-    const q = this.publicSearch.trim().toLocaleLowerCase();
-    return this.schemes.filter(s => (this.selectedSector==='All' || s.sector===this.selectedSector) &&
-      (!q || `${s.name} ${s.description} ${s.department} ${s.sector} ${s.eligibility}`.toLocaleLowerCase().includes(q)));
-  }
-  get sectors() { return [...new Set(this.schemes.map(x=>x.sector))].sort(); }
-  get savedIds() { return new Set(this.savedSchemes.map(x=>x.id)); }
-  get pendingRequests() { return this.complaints.filter(c=>c.status!=='Resolved').length; }
-  get resolvedRequests() { return this.complaints.filter(c=>c.status==='Resolved').length; }
-  get filteredMatches() { return this.matches.filter(m=>this.selectedSector==='All'||m.scheme.sector===this.selectedSector); }
+  language:Language='en'; city='Lucknow'; page='home'; step=1;
+  readonly categories=categories; readonly allSchemes=schemes;
+  complaints:Complaint[]=[]; draft:Draft=emptyDraft(); lastCreated:Complaint|null=null; selectedComplaint:Complaint|null=null;
+  selectedScheme:DemoScheme|null=null; selectedState='Uttar Pradesh'; selectedCategory='all'; schemeSearch=''; lookupId=''; lookupMessage=''; formError=''; photoName=''; copied=false;
 
   ngOnInit() {
-    void this.loadPublicCatalog();
-    const saved = sessionStorage.getItem('session');
-    if (saved) {
-      try { this.session = JSON.parse(saved); void this.run(() => this.home()); }
-      catch { sessionStorage.removeItem('session'); }
+    try {
+      const savedLanguage=localStorage.getItem('jansaathi-language');
+      if(savedLanguage==='en'||savedLanguage==='hi') this.language=savedLanguage;
+      this.city=localStorage.getItem('jansaathi-city')||'Lucknow';
+      document.documentElement.lang=this.language;
+      const saved=JSON.parse(localStorage.getItem('jansaathi-complaints')||'[]');
+      if(Array.isArray(saved)) this.complaints=saved;
+    } catch { this.complaints=[]; }
+  }
+  get visibleSchemes() {
+    const q=this.schemeSearch.trim().toLowerCase();
+    return this.allSchemes.filter(s=>(this.selectedState==='Uttar Pradesh')&&(this.selectedCategory==='all'||s.category===this.selectedCategory)&&(!q||`${s.titleEn} ${s.titleHi} ${s.benefitEn} ${s.benefitHi}`.toLowerCase().includes(q)));
+  }
+  t(en:string,hi:string) { return this.language==='en'?en:hi; }
+  toggleLanguage() { this.language=this.language==='en'?'hi':'en'; localStorage.setItem('jansaathi-language',this.language); document.documentElement.lang=this.language; }
+  saveCity(city:string) { this.city=city; localStorage.setItem('jansaathi-city',city); }
+  goHome() { this.page='home'; this.selectedComplaint=null; this.selectedScheme=null; window.scrollTo({top:0,behavior:'smooth'}); }
+  openSchemes() { this.page='schemes'; this.selectedScheme=null; window.scrollTo({top:0,behavior:'smooth'}); }
+  openComplaints() { this.page='complaints'; this.selectedComplaint=null; this.lookupMessage=''; window.scrollTo({top:0,behavior:'smooth'}); }
+  startReport() { this.draft=emptyDraft(); this.photoName=''; this.formError=''; this.step=1; this.page='report'; window.scrollTo({top:0,behavior:'smooth'}); }
+  chooseCategory(id:string) { this.draft.category=id; this.formError=''; }
+  nextStep() {
+    this.formError='';
+    if(this.step===1&&!this.draft.category) { this.formError=this.t('Choose a category to continue.','आगे बढ़ने के लिए एक श्रेणी चुनें।'); return; }
+    if(this.step===2) {
+      if(!this.draft.location.trim()) { this.formError='location'; return; }
+      if(this.draft.details.trim().length<5) { this.formError='details'; return; }
     }
+    this.step=Math.min(3,this.step+1); window.scrollTo({top:0,behavior:'smooth'});
   }
-  async loadPublicCatalog() {
-    try { this.schemes = await this.request<Scheme[]>('schemes'); }
-    catch { this.message = 'Scheme catalogue is temporarily unavailable. Please try again shortly.'; }
+  async onPhoto(event:Event) {
+    const input=event.target as HTMLInputElement; const file=input.files?.[0];
+    this.formError=''; this.draft.photoData=undefined;
+    if(!file) { this.draft.photoName=''; this.photoName=''; return; }
+    if(!file.type.startsWith('image/')||file.size>1024*1024) { this.formError='photo'; input.value=''; return; }
+    this.draft.photoName=file.name; this.photoName=file.name;
+    const reader=new FileReader(); reader.onload=()=>this.draft.photoData=String(reader.result||''); reader.readAsDataURL(file);
   }
-  async request<T>(path: string, method='GET', body?: unknown): Promise<T> {
-    const headers: Record<string,string> = {};
-    if (this.session) headers['Authorization'] = 'Bearer ' + this.session.token;
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const res = await fetch('/api/'+path,{method,headers,body:JSON.stringify(body)});
-    const data = await res.text();
-    const result = data && res.headers.get('content-type')?.includes('json') ? JSON.parse(data) : null;
-    if (!res.ok) {
-      if (res.status === 401 && this.session) { this.logout(); throw Error('Your session expired. Sign in again.'); }
-      throw Error(result?.detail || Object.values(result?.errors || {}).flat().join(' ') || 'Request failed ('+res.status+').');
-    }
-    return result as T;
+  submitReport() {
+    const now=new Date();
+    const datePart=`${String(now.getFullYear()).slice(-2)}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}`;
+    const random=String(Math.floor(Math.random()*9000)+1000);
+    const report:Complaint={id:`JS-${datePart}-${random}`,category:this.draft.category,location:this.draft.location.trim(),details:this.draft.details.trim(),photoName:this.draft.photoName,photoData:this.draft.photoData,status:'submitted',createdAt:now.toISOString()};
+    this.complaints=[report,...this.complaints];
+    try { localStorage.setItem('jansaathi-complaints',JSON.stringify(this.complaints)); localStorage.setItem('jansaathi-city',this.city); }
+    catch { this.complaints=this.complaints.filter(c=>c.id!==report.id); this.formError=this.t('Device storage is full. Remove a large photo and try again.','डिवाइस की जगह भर गई है। बड़ी फोटो हटाकर फिर कोशिश करें।'); return; }
+    this.lastCreated=report; this.page='success'; this.step=1; window.scrollTo({top:0,behavior:'smooth'});
   }
-  async run(action: () => Promise<void>) {
-    if (this.busy) return;
-    this.busy = true; this.message = '';
-    try { await action(); } catch (e) { this.message = e instanceof Error ? e.message : 'Please try again.'; }
-    finally { this.busy = false; }
+  showComplaint(item:Complaint) { this.selectedComplaint=item; this.lookupMessage=''; this.page='complaints'; window.scrollTo({top:0,behavior:'smooth'}); }
+  lookupComplaint() {
+    const id=this.lookupId.trim().toUpperCase(); const item=this.complaints.find(c=>c.id.toUpperCase()===id);
+    if(item) { this.showComplaint(item); return; }
+    this.lookupMessage=this.t('No report found for that ID on this device. Check the ID and try again.','इस डिवाइस पर इस ID की रिपोर्ट नहीं मिली। ID जाँचकर फिर कोशिश करें।');
   }
-  signIn() { void this.run(async () => {
-    this.session = await this.request<Session>('auth/'+(this.register?'register':'login'),'POST',{email:this.email,password:this.password});
-    this.session.email=this.email;
-    sessionStorage.setItem('session',JSON.stringify(this.session)); this.password = ''; this.authOpen=false; await this.home();
-  }); }
-  async home() {
-    if (this.session?.isAdmin) { await this.open('Overview'); return; }
-    this.profile = {...emptyProfile(),...await this.request<Profile>('profile')};
-    await this.open('Home');
-  }
-  logout() { sessionStorage.removeItem('session'); this.session = null; this.editing = false; this.password = '';
-    this.page='Home'; this.subject = ''; this.details = ''; this.search = ''; this.message = ''; }
-  navigate(tab:string) { void this.run(() => this.open(tab)); }
-  async open(tab:string) {
-    this.page = tab;
-    if(tab==='Home') {
-      await this.loadPublicCatalog();
-      if(this.session?.isAdmin) {
-        this.schemes=await this.request<Scheme[]>('admin/schemes');
-        this.complaints=await this.request<Complaint[]>('admin/grievances');
-      } else {
-        this.savedSchemes=await this.request<Scheme[]>('saved-schemes');
-        this.complaints=await this.request<Complaint[]>('grievances');
-        this.matches=this.profile.age===null?[]:await this.request<Match[]>('matches');
-      }
-    }
-    if(tab==='Overview' && this.session?.isAdmin) {
-      this.schemes=await this.request<Scheme[]>('admin/schemes');
-      this.complaints=await this.request<Complaint[]>('admin/grievances');
-    }
-    if (tab==='Matches') { this.matches = await this.request<Match[]>('matches?'+new URLSearchParams({search:this.search})); }
-    if (tab==='Saved') this.savedSchemes=await this.request<Scheme[]>('saved-schemes');
-    if (tab==='Catalogue') { this.editing=false; this.schemes = await this.request<Scheme[]>('admin/schemes'); }
-    if (tab==='Grievances') this.complaints = await this.request<Complaint[]>((this.session?.isAdmin?'admin/':'')+'grievances');
-  }
-  isSaved(id:number) { return this.savedIds.has(id); }
-  async saveToggle(item:Scheme) {
-    if(!this.session){ this.openLogin(); return; }
-    await this.run(async()=>{
-      if(this.isSaved(item.id)) {
-        await this.request('saved-schemes/'+item.id,'DELETE');
-        this.savedSchemes=this.savedSchemes.filter(x=>x.id!==item.id);
-        this.message='Removed from saved schemes.';
-      } else {
-        await this.request('saved-schemes/'+item.id,'POST');
-        this.savedSchemes=[item,...this.savedSchemes];
-        this.message='Scheme saved to your list.';
-      }
-    });
-  }
-  openLogin() { this.register=false; this.authOpen=true; }
-  openRegistration() { this.register=true; this.authOpen=true; }
-  closeAuth() { this.authOpen=false; this.password=''; }
-  saveProfile() { void this.run(async () => { await this.request('profile','PUT',this.profile); await this.open('Matches'); }); }
-  file() { void this.run(async () => { await this.request('grievances','POST',{subject:this.subject,details:this.details});
-    this.subject = ''; this.details = ''; await this.open('Grievances'); this.message='Grievance filed.'; }); }
-  status(item:Complaint, status:string) { void this.run(async () => {
-    try { await this.request('admin/grievances/'+item.id,'PUT',{status}); this.message='Status updated.'; }
-    finally { await this.open('Grievances'); }
-  }); }
-  edit(item?:Scheme) { this.scheme = item ? {...item} : emptyScheme(); this.editing=true; this.message=''; }
-  saveScheme() { void this.run(async () => {
-    const id = this.scheme.id;
-    await this.request('admin/schemes'+(id?'/'+id:''),id?'PUT':'POST',this.scheme); await this.open('Catalogue');
-  }); }
-  remove(item:Scheme) { if (confirm('Delete '+item.name+'?')) void this.run(async () => {
-    await this.request('admin/schemes/'+item.id,'DELETE'); await this.open('Catalogue');
-  }); }
+  categoryName(id:string) { const c=this.categories.find(x=>x.id===id); return c?this.t(c.en,c.hi):id; }
+  iconFor(id:string) { return this.categories.find(x=>x.id===id)?.icon||'•'; }
+  schemeCategoryName(id:string) { return this.t(id==='student'?'Students':id==='farmer'?'Farmers':'Senior citizens',id==='student'?'विद्यार्थी':id==='farmer'?'किसान':'वरिष्ठ नागरिक'); }
+  schemeIcon(id:string) { return id==='student'?'▤':id==='farmer'?'♧':'♡'; }
+  statusName(status:ComplaintStatus) { return status==='resolved'?this.t('Resolved','समाधान हुआ'):status==='progress'?this.t('Work in progress','काम जारी है'):this.t('Reported','दर्ज हुई'); }
+  schemeTitle(s:DemoScheme) { return this.t(s.titleEn,s.titleHi); }
+  schemeBenefit(s:DemoScheme) { return this.t(s.benefitEn,s.benefitHi); }
+  copyId() { if(!this.lastCreated)return; void navigator.clipboard?.writeText(this.lastCreated.id); this.copied=true; setTimeout(()=>this.copied=false,1600); }
 }
 bootstrapApplication(App,{providers:[provideZoneChangeDetection()]}).catch(console.error);
-
