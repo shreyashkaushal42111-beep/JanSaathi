@@ -4,7 +4,7 @@
 |---|---|
 | Backend | Implemented. Build status below. |
 | Angular UI | Production build passed |
-| Docker and Compose | Pending |
+| Docker and Compose | Release publish layout and Compose configuration verified. Live container verification pending. |
 | xUnit | Pending |
 | Docs and CI | Pending |
 
@@ -12,3 +12,4 @@ For the API, set SQL_CONNECTION, JWT_KEY (at least 32 UTF-8 bytes), ADMIN_EMAIL 
 
 Backend Release build passed with warnings treated as errors. Database startup verification requires SQL Server.
 For frontend development, run npm ci and npm start in ui with the API listening on port 5080. Production output is ui/dist/ui/browser.
+Copy .env.example to .env, fill in all values, and run docker compose up --build. Open http://localhost:8080. This host has no Docker engine.
