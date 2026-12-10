@@ -1,6 +1,6 @@
 name: JanSaathi CI
 
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 
 permissions:
   contents: read
@@ -23,6 +23,8 @@ jobs:
       - run: npm ci && npm run build
         working-directory: ui
       - name: Build and smoke-test Compose stack
+        env:
+          APP_PORT: 18080
         run: |
           export SQL_PASSWORD="Ci!$(openssl rand -hex 24)"
           export JWT_KEY="$(openssl rand -hex 32)"
@@ -31,7 +33,7 @@ jobs:
           trap 'docker compose logs --tail=80; docker compose down -v' EXIT
           docker compose config --quiet
           docker compose up --build -d
-          url=http://localhost:8080
+          url="http://127.0.0.1:$APP_PORT"
           for attempt in {1..45}; do
             if curl -fsS "$url/health"; then break; fi
             sleep 3
@@ -49,7 +51,7 @@ jobs:
               if token:
                   headers["Authorization"] = "Bearer " + token
               data = None if body is None else json.dumps(body).encode()
-              request = urllib.request.Request("http://localhost:8080/api/" + path, data, headers, method=method)
+              request = urllib.request.Request(f"http://127.0.0.1:{os.environ['APP_PORT']}/api/" + path, data, headers, method=method)
               try:
                   with urllib.request.urlopen(request, timeout=15) as response:
                       payload = response.read()

@@ -16,6 +16,8 @@ Use a strong SQL password with uppercase, lowercase, digits and punctuation such
 
 Open [JanSaathi](http://localhost:8080), [Swagger](http://localhost:8080/swagger), or [health](http://localhost:8080/health).
 
+If port 8080 is in use, set `APP_PORT=18080` in `.env` and use port 18080 in the browser.
+
 1. Register a citizen and save a profile with age 22, annual income ₹120,000, category General, occupation Student and district Lucknow.
 2. Review the matching reasons, required documents and next steps. Search by name or description and filter by scheme district.
 3. File a grievance. Sign in as the seeded administrator to manage schemes and update the grievance status, then return as the citizen to check the update.
