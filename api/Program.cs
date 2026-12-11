@@ -15,6 +15,8 @@ builder.Services.AddScoped<IPasswordHasher<Citizen>, PasswordHasher<Citizen>>();
 builder.Services.AddScoped<Auth>();
 var connection = Env("SQL_CONNECTION");
 builder.Services.AddDbContext<AppDb>(options => options.UseSqlServer(connection, sql => sql.EnableRetryOnFailure()));
+builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient<LocationDirectory>(client => client.Timeout = TimeSpan.FromSeconds(20));
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
     options.TokenValidationParameters = new TokenValidationParameters {
         ValidIssuer = "JanSaathi", ValidAudience = "JanSaathi.Web", IssuerSigningKey = key,
