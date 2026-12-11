@@ -35,6 +35,10 @@ The issue form uses dependent, searchable place lists. Select one of the 75 Utta
 
 Town/city entries are taken from e-NagarSewa's Nagar Nigam, Nagar Palika Parishad, and Nagar Panchayat lists. The city list is district-linked, while the rural list is tehsil-linked. These lists are used for selecting a demo report location; submitting the report still saves it only in this device's local storage.
 
+## Voice-guided Saathi helper
+
+The home screen's Saathi button opens a choice-based chat that guides people to scheme examples, a preselected local issue form, or complaint lookup. The helper reads instructions aloud in the selected English or Hindi interface language using the browser's built-in speech synthesis. It needs no account, API key, typed chat, or microphone; choices stay on the device. This is a guided prototype, not a generative AI service. If the browser has no speech voice installed, the same large on-screen choices remain usable.
+
 ## Develop
 
 For native builds on Windows, install the .NET and Node LTS toolchains with `winget install -e --id Microsoft.DotNet.SDK.10` and `winget install -e --id OpenJS.NodeJS.LTS`. Node 24 includes npm. Use a reachable SQL Server database and set `SQL_CONNECTION`, `JWT_KEY`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the API process environment.

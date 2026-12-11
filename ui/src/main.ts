@@ -5,6 +5,8 @@ import {DatePipe} from '@angular/common';
 
 type Language = 'en' | 'hi';
 type ComplaintStatus = 'submitted' | 'progress' | 'resolved';
+type AssistantStage = 'choose'|'scheme'|'report';
+interface AssistantMessage { role:'assistant'|'citizen'; en:string; hi:string }
 interface Category { id:string; icon:string; en:string; hi:string }
 interface DemoScheme { id:string; category:string; titleEn:string; titleHi:string; benefitEn:string; benefitHi:string; forEn:string; forHi:string }
 interface PlaceOption { id:string; englishName:string; hindiName:string|null; lgdCode:number|null; count?:number|null; type?:string|null }
@@ -30,6 +32,7 @@ class App implements OnInit {
   districts:PlaceOption[]=[]; tehsils:PlaceOption[]=[]; towns:PlaceOption[]=[]; localities:PlaceOption[]=[]; directoryBusy=false; directoryError=''; villageSearch='';
   complaints:Complaint[]=[]; draft:Draft=emptyDraft(); lastCreated:Complaint|null=null; selectedComplaint:Complaint|null=null;
   selectedScheme:DemoScheme|null=null; selectedState='Uttar Pradesh'; selectedCategory='all'; schemeSearch=''; lookupId=''; lookupMessage=''; formError=''; photoName=''; copied=false;
+  assistantOpen=false; assistantStage:AssistantStage='choose'; assistantMessages:AssistantMessage[]=[];
 
   ngOnInit() {
     try {
@@ -47,7 +50,7 @@ class App implements OnInit {
     return this.allSchemes.filter(s=>(this.selectedState==='Uttar Pradesh')&&(this.selectedCategory==='all'||s.category===this.selectedCategory)&&(!q||`${s.titleEn} ${s.titleHi} ${s.benefitEn} ${s.benefitHi}`.toLowerCase().includes(q)));
   }
   t(en:string,hi:string) { return this.language==='en'?en:hi; }
-  toggleLanguage() { this.language=this.language==='en'?'hi':'en'; localStorage.setItem('jansaathi-language',this.language); document.documentElement.lang=this.language; }
+  toggleLanguage() { this.language=this.language==='en'?'hi':'en'; localStorage.setItem('jansaathi-language',this.language); document.documentElement.lang=this.language; if(this.assistantOpen)this.speakLastAssistant(); }
   districtLabel(item:PlaceOption) { return this.language==='hi'?(item.hindiName||item.englishName):item.englishName; }
   get selectedDistrict() { return this.districts.find(x=>x.id===this.selectedDistrictId); }
   get visibleLocalities() { const q=this.villageSearch.trim().toLocaleLowerCase(); return this.localities.filter(x=>!q||`${x.englishName} ${x.hindiName||''} ${x.lgdCode||''}`.toLocaleLowerCase().includes(q)); }
@@ -101,6 +104,53 @@ class App implements OnInit {
   goHome() { this.page='home'; this.selectedComplaint=null; this.selectedScheme=null; window.scrollTo({top:0,behavior:'smooth'}); }
   openSchemes() { this.page='schemes'; this.selectedScheme=null; window.scrollTo({top:0,behavior:'smooth'}); }
   openComplaints() { this.page='complaints'; this.selectedComplaint=null; this.lookupMessage=''; window.scrollTo({top:0,behavior:'smooth'}); }
+  openAssistant() {
+    this.assistantOpen=true; this.assistantStage='choose';
+    this.assistantMessages=[{role:'assistant',en:'Hello! I am your JanSaathi helper. Tap a big choice below. I can help you find a scheme, report a local problem, or check a complaint.',hi:'नमस्ते! मैं आपकी मदद के लिए हूँ। नीचे बड़ा विकल्प दबाएँ। योजना खोजनी है, समस्या बतानी है या शिकायत की स्थिति देखनी है?'}];
+    this.speakLastAssistant();
+  }
+  closeAssistant() { this.assistantOpen=false; if('speechSynthesis' in window) window.speechSynthesis.cancel(); }
+  private addAssistantReply(en:string,hi:string) { this.assistantMessages=[...this.assistantMessages,{role:'assistant',en,hi}]; this.speakLastAssistant(); }
+  private addCitizenChoice(en:string,hi:string) { this.assistantMessages=[...this.assistantMessages,{role:'citizen',en,hi}]; }
+  speakLastAssistant() {
+    const message=[...this.assistantMessages].reverse().find(item=>item.role==='assistant');
+    if(!message||!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance=new SpeechSynthesisUtterance(this.t(message.en,message.hi));
+    utterance.lang=this.language==='hi'?'hi-IN':'en-IN';
+    const voices=window.speechSynthesis.getVoices();
+    const voice=voices.find(item=>item.lang.toLowerCase().startsWith(this.language==='hi'?'hi':'en-in'));
+    if(voice) utterance.voice=voice;
+    window.speechSynthesis.speak(utterance);
+  }
+  assistantChoose(intent:'scheme'|'report'|'track') {
+    if(intent==='scheme') {
+      this.addCitizenChoice('Find a scheme','योजना खोजनी है'); this.assistantStage='scheme';
+      this.addAssistantReply('Who needs help? Choose student, farmer, or older person.','किसके लिए योजना चाहिए? विद्यार्थी, किसान या वरिष्ठ नागरिक चुनें।');
+    } else if(intent==='report') {
+      this.addCitizenChoice('Report a local problem','इलाके की समस्या बतानी है'); this.assistantStage='report';
+      this.addAssistantReply('What is wrong? Choose road, water, cleaning, street light, or other.','क्या समस्या है? सड़क, पानी, सफाई, स्ट्रीट लाइट या अन्य चुनें।');
+    } else {
+      this.addCitizenChoice('Check complaint status','शिकायत की स्थिति देखनी है');
+      this.addAssistantReply('Type the complaint number from your receipt, then tap Find.','अपनी रसीद पर लिखी शिकायत संख्या बॉक्स में लिखें, फिर खोजें दबाएँ।');
+      this.closeAssistant(); this.openComplaints(); this.speakLastAssistant();
+    }
+  }
+  assistantChooseScheme(category:'student'|'farmer'|'senior') {
+    const en=category==='student'?'Student':category==='farmer'?'Farmer':'Older person';
+    const hi=category==='student'?'विद्यार्थी':category==='farmer'?'किसान':'वरिष्ठ नागरिक';
+    this.addCitizenChoice(en,hi); this.addAssistantReply('I am opening the sample scheme cards. Ask for help before applying.','मैं नमूना योजना कार्ड खोल रहा हूँ। आवेदन से पहले असली जानकारी ज़रूर जाँचें।'); this.selectedCategory=category; this.selectedState='Uttar Pradesh';
+    this.assistantOpen=false; this.openSchemes(); this.speakLastAssistant();
+  }
+  assistantChooseReport(category:string) {
+    const item=this.categories.find(option=>option.id===category); if(!item)return;
+    this.addCitizenChoice(item.en,item.hi); this.addAssistantReply('I have chosen this problem type. Now choose your district and place.','समस्या चुन ली है। अब अपना ज़िला और जगह चुनें।'); this.startReport(); this.chooseCategory(category); this.step=2;
+    this.assistantOpen=false; this.speakLastAssistant();
+  }
+  assistantBack() {
+    this.assistantStage='choose';
+    this.addAssistantReply('What would you like help with? Tap one option.','आपको किस काम में मदद चाहिए? एक विकल्प दबाएँ।');
+  }
   startReport() { this.draft=emptyDraft(); this.photoName=''; this.formError=''; this.tehsils=[]; this.towns=[]; this.localities=[]; this.villageSearch=''; this.step=1; this.page='report'; if(this.selectedDistrictId) void this.changeDraftDistrict(this.selectedDistrictId); window.scrollTo({top:0,behavior:'smooth'}); }
   chooseCategory(id:string) { this.draft.category=id; this.formError=''; }
   nextStep() {
