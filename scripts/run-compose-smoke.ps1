@@ -56,7 +56,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "Compose startup failed with exit code $LASTEXITCODE. Inspect it with docker compose -p $projectName logs."
 }
 
-node .tools/compose-smoke.mjs
+node scripts/compose-smoke.mjs
 if ($LASTEXITCODE -ne 0) {
     throw "Smoke test failed with exit code $LASTEXITCODE. The stack '$projectName' is left running for inspection."
 }
