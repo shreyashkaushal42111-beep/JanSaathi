@@ -1,0 +1,8 @@
+openssl_conf = openssl_init
+[openssl_init]
+ssl_conf = ssl_config
+[ssl_config]
+system_default = defaults
+[defaults]
+MinProtocol = TLSv1.2
+Options = UnsafeLegacyServerConnect

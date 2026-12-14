@@ -34,7 +34,8 @@ if (-not $engineReady) {
     throw 'Docker CLI was found, but its Linux engine did not become ready within three minutes. Start Docker Desktop and resolve its WSL or virtualization warning.'
 }
 
-$env:APP_PORT = '18080'
+if (-not $env:APP_PORT) { $env:APP_PORT = '18080' }
+$projectName = 'jansaathi-smoke-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $env:SQL_PASSWORD = 'Ci!' + [guid]::NewGuid().ToString('N') + 'Aa1!'
 $env:JWT_KEY = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
 $env:ADMIN_EMAIL = 'admin@example.test'
@@ -45,21 +46,21 @@ if ($env:DOCKER_CONTEXT) {
     $contextArgs = @('--context', $env:DOCKER_CONTEXT)
 }
 
-& $dockerPath @contextArgs compose -p jansaathi-smoke config --quiet
+& $dockerPath @contextArgs compose -p $projectName config --quiet
 if ($LASTEXITCODE -ne 0) {
     throw "Compose configuration failed with exit code $LASTEXITCODE."
 }
 
-& $dockerPath @contextArgs compose -p jansaathi-smoke up --build -d
+& $dockerPath @contextArgs compose -p $projectName up --build -d
 if ($LASTEXITCODE -ne 0) {
-    throw "Compose startup failed with exit code $LASTEXITCODE. Inspect it with docker compose -p jansaathi-smoke logs."
+    throw "Compose startup failed with exit code $LASTEXITCODE. Inspect it with docker compose -p $projectName logs."
 }
 
 node .tools/compose-smoke.mjs
 if ($LASTEXITCODE -ne 0) {
-    throw "Smoke test failed with exit code $LASTEXITCODE. The stack is left running for inspection."
+    throw "Smoke test failed with exit code $LASTEXITCODE. The stack '$projectName' is left running for inspection."
 }
 
 $timestamp = Get-Date -Format 'yyyy-MM-dd HH:mm zzz'
-Add-Content -LiteralPath 'PROGRESS.md' -Value "`nLive Compose and SQL Server smoke test passed on port 18080 at $timestamp. SQL health, EF migration and seed, SPA fallback, Swagger, citizen authentication, scheme matching, admin scheme CRUD, and grievance status were verified."
+Add-Content -LiteralPath 'PROGRESS.md' -Value "`nLive Compose and SQL Server smoke test passed on port 18080 at $timestamp using project '$projectName'. SQL health, EF migration and seed, SPA fallback, Swagger, citizen authentication, scheme matching, admin scheme CRUD, and grievance status were verified."
 Write-Host 'Smoke test passed. PROGRESS.md has been updated.'

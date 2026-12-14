@@ -62,7 +62,7 @@ public class CitizenController(AppDb db) : ControllerBase {
         if (user?.Age == null) return BadRequest(new { detail = "Save your profile first." });
         var query = db.Schemes.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(search)) query = query.Where(x => x.Name.Contains(search) || x.Description.Contains(search));
-        if (!string.IsNullOrWhiteSpace(district)) query = query.Where(x => x.District == district);
+        if (!string.IsNullOrWhiteSpace(district)) query = query.Where(x => x.District == null || x.District == "" || x.District == district);
         var schemes = await query.OrderBy(x => x.Name).ToListAsync();
         return Ok(schemes.Select(scheme => new { scheme, reasons = Eligibility.Reasons(user,scheme) }).Where(x => x.reasons != null));
     }

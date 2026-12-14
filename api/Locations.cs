@@ -9,11 +9,71 @@ using Microsoft.Extensions.Caching.Memory;
 namespace JanSaathi;
 
 public sealed record PlaceOption(string Id, string EnglishName, string? HindiName, int? LgdCode, int? Count = null, string? Type = null);
+public sealed record AreaContact(string District, string ContactName, string Mobile, string Role, string Source);
+public sealed record GramPanchayatContact(string Id, string Block, string Name, string PradhanName, string? PradhanMobile, string SecretaryName, string? SecretaryMobile, int? WomenWardMembers, int? MenWardMembers, string Source);
 
 public sealed class LocationDirectory(HttpClient http, IMemoryCache cache)
 {
     private const string BaseUrl = "https://www.voiceofvillage.com/api/v1/";
     private const string UlbUrl = "https://e-nagarsewaup.gov.in/ulbappsmain/showUlbList?type=";
+    private const string PanchayatContactsUrl = "https://panchayatiraj.up.nic.in/pblc_pg/Contact/ContactUs";
+    private const string PanchayatRosterUrl = "https://panchayatiraj.up.nic.in/pblc_pg/Reports/PB2FormReport?District=";
+    private const string UrbanWardListUrl = "https://sec.up.nic.in/site/ULBWard2017.aspx";
+
+    public Task<IReadOnlyList<AreaContact>> PanchayatContacts(CancellationToken ct) => cache.GetOrCreateAsync("up-panchayat-contacts", async entry =>
+    {
+        entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(12);
+        var html = await http.GetStringAsync(PanchayatContactsUrl, ct);
+        var results = new List<AreaContact>();
+        foreach (Match row in Regex.Matches(html, "<tr\\b[^>]*>(.*?)</tr>", RegexOptions.IgnoreCase | RegexOptions.Singleline))
+        {
+            var cells = Regex.Matches(row.Groups[1].Value, "<td\\b[^>]*>(.*?)</td>", RegexOptions.IgnoreCase | RegexOptions.Singleline)
+                .Select(cell => Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(cell.Groups[1].Value, "<[^>]+>", " ")), "\\s+", " ").Trim()).ToArray();
+            if (cells.Length < 5 || !int.TryParse(cells[0], out _) || !Regex.IsMatch(cells[4], @"^\d{10}$")) continue;
+            results.Add(new AreaContact(cells[1], cells[2], cells[4], "District Panchayati Raj contact (DPM/DIPM)", PanchayatContactsUrl));
+        }
+        if (results.Count < 50) throw new HttpRequestException("Official Panchayati Raj contact directory could not be parsed.");
+        return (IReadOnlyList<AreaContact>)results;
+    })!;
+
+    public Task<IReadOnlyList<PlaceOption>> Blocks(int districtId, CancellationToken ct) => cache.GetOrCreateAsync($"up-gp-blocks:{districtId}", async entry =>
+    {
+        entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(12);
+        var names = (await Roster(districtId, ct)).Select(g => g.Block)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray();
+        if (names.Length == 0) throw new HttpRequestException("Official development block list was empty or changed format.");
+        return (IReadOnlyList<PlaceOption>)names.Select((name, index) => new PlaceOption((index + 1).ToString(), name, null, null, null, "Development block")).ToArray();
+    })!;
+
+    public async Task<IReadOnlyList<GramPanchayatContact>> GramPanchayats(int districtId, int blockId, CancellationToken ct)
+    {
+        var block = (await Blocks(districtId, ct)).FirstOrDefault(x => x.Id == blockId.ToString()) ?? throw new HttpRequestException("Development block not found.");
+        return (await Roster(districtId, ct)).Where(g => SameDistrict(g.Block, block.EnglishName)).ToArray();
+    }
+
+    public Task<IReadOnlyList<GramPanchayatContact>> Roster(int districtId, CancellationToken ct) => cache.GetOrCreateAsync($"up-gp-roster:{districtId}", async entry =>
+    {
+        entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(12);
+        var district = (await Districts(ct)).FirstOrDefault(x => x.Id == districtId.ToString()) ?? throw new HttpRequestException("District not found.");
+        var url = PanchayatRosterUrl + Uri.EscapeDataString(district.EnglishName.ToUpperInvariant()) + "&ReportType=Filled";
+        var html = await http.GetStringAsync(url, ct);
+        var rows = new List<GramPanchayatContact>();
+        foreach (Match row in Regex.Matches(html, "<tr\\b[^>]*>(.*?)</tr>", RegexOptions.IgnoreCase | RegexOptions.Singleline))
+        {
+            var cells = Regex.Matches(row.Groups[1].Value, "<td\\b[^>]*>(.*?)</td>", RegexOptions.IgnoreCase | RegexOptions.Singleline)
+                .Select(cell => Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(cell.Groups[1].Value, "<[^>]+>", " ")), "\\s+", " ").Trim()).ToArray();
+            if (cells.Length < 18 || !int.TryParse(cells[0], out _) || !int.TryParse(cells[17], out var gpCode)) continue;
+            if (!SameDistrict(cells[1], district.EnglishName)) continue;
+            var headMobile = Regex.IsMatch(cells[7], @"^\d{10}$") ? cells[7] : null;
+            var secretaryMobile = Regex.IsMatch(cells[12], @"^\d{10}$") ? cells[12] : null;
+            int? women = int.TryParse(cells[14], out var w) ? w : null;
+            int? men = int.TryParse(cells[15], out var m) ? m : null;
+            rows.Add(new GramPanchayatContact(gpCode.ToString(), cells[2], cells[3], cells[6], headMobile, cells[11], secretaryMobile, women, men, url));
+        }
+        if (rows.Count == 0) throw new HttpRequestException("Official Gram Panchayat roster was empty or changed format.");
+        return (IReadOnlyList<GramPanchayatContact>)rows.OrderBy(x => x.Name).ToArray();
+    })!;
 
     public Task<IReadOnlyList<PlaceOption>> Districts(CancellationToken ct) => cache.GetOrCreateAsync("up-lgd-districts", async entry =>
     {
@@ -39,8 +99,14 @@ public sealed class LocationDirectory(HttpClient http, IMemoryCache cache)
         var district = (await Districts(ct)).FirstOrDefault(x => x.Id == districtId.ToString());
         if (district?.LgdCode is null) return (IReadOnlyList<PlaceOption>)Array.Empty<PlaceOption>();
         var kinds = new[] { (Code: "NN", Name: "Nagar Nigam"), (Code: "NPP", Name: "Nagar Palika Parishad"), (Code: "NP", Name: "Nagar Panchayat") };
-        var pages = await Task.WhenAll(kinds.Select(async kind => (kind, html: await http.GetStringAsync(UlbUrl + kind.Code, ct))));
-        var results = pages.SelectMany(page => ParseTownRows(page.html, page.kind.Code, page.kind.Name))
+        var pages = await Task.WhenAll(kinds.Select(async kind =>
+        {
+            try { return (kind, html: await http.GetStringAsync(UlbUrl + kind.Code, ct)); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return (kind, html: (string?)null); }
+        }));
+        var availablePages = pages.Where(page => page.html is not null).ToArray();
+        if (availablePages.Length == 0) throw new HttpRequestException("All official urban-body lists are unavailable.");
+        var results = availablePages.SelectMany(page => ParseTownRows(page.html!, page.kind.Code, page.kind.Name))
             .Where(place => SameDistrict(place.District, district.EnglishName))
             .Select(place => new PlaceOption(place.Id, CleanTownName(place.Name, district.EnglishName), null, null, null, place.Type))
             .OrderBy(x => x.EnglishName).ToArray();
@@ -100,6 +166,8 @@ public sealed class LocationDirectory(HttpClient http, IMemoryCache cache)
             "ayodhya" => a.StartsWith("ayodhya", StringComparison.Ordinal),
             "kheri" => a is "kheri" or "lakhimpurkheri",
             "gautambuddhanagar" => a is "gautambuddhanagar" or "gbnagar",
+            "bulandshahr" => a is "bulandshahr" or "bulandshahar",
+            "farrukhabad" => a is "farrukhabad" or "farukkhabad",
             _ => false
         };
     }
@@ -138,10 +206,22 @@ public sealed class LocationsController(LocationDirectory directory, ILogger<Loc
     [HttpGet("districts/{id:int}/towns")]
     public async Task<IActionResult> Towns(int id, CancellationToken ct) => await Get(() => directory.Towns(id, ct));
 
+    [HttpGet("districts/{id:int}/blocks")]
+    public async Task<IActionResult> Blocks(int id, CancellationToken ct) => await Get(() => directory.Blocks(id, ct));
+
     [HttpGet("tehsils/{id:int}/villages")]
     public async Task<IActionResult> Villages(int id, CancellationToken ct) => await Get(() => directory.Villages(id, ct));
 
-    private async Task<IActionResult> Get(Func<Task<IReadOnlyList<PlaceOption>>> load)
+    [HttpGet("districts/{districtId:int}/gram-panchayats")]
+    public async Task<IActionResult> Roster(int districtId, CancellationToken ct) => await Get(() => directory.Roster(districtId, ct));
+
+    [HttpGet("panchayat-contacts")]
+    public async Task<IActionResult> PanchayatContacts(CancellationToken ct) => await Get(() => directory.PanchayatContacts(ct));
+
+    [HttpGet("districts/{districtId:int}/blocks/{blockId:int}/gram-panchayats")]
+    public async Task<IActionResult> GramPanchayats(int districtId, int blockId, CancellationToken ct) => await Get(() => directory.GramPanchayats(districtId, blockId, ct));
+
+    private async Task<IActionResult> Get<T>(Func<Task<IReadOnlyList<T>>> load)
     {
         try { return Ok(await load()); }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)

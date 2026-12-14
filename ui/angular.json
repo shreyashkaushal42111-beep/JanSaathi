@@ -19,6 +19,7 @@
               "zone.js"
             ],
             "tsConfig": "tsconfig.json",
+            "assets": [{"glob":"**/*","input":"public","output":"/"}],
             "styles": [
               "src/styles.css"
             ]
@@ -27,7 +28,8 @@
         "serve": {
           "builder": "@angular/build:dev-server",
           "options": {
-            "buildTarget": "ui:build"
+            "buildTarget": "ui:build",
+            "proxyConfig": "proxy.json"
           }
         }
       }
